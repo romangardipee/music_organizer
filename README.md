@@ -1,8 +1,8 @@
 # DJ Music Organizer
 
-A Python script that scans a music library, identifies the genre of each track, and copies it into a matching genre folder inside a destination directory — purpose-built for DJs organizing large collections.
+A Python tool that scans a music library, identifies the genre of each track, and copies it into a matching genre folder inside a destination directory — purpose-built for DJs organizing large collections.
 
-No paid API keys required. Comes with an optional terminal UI.
+No paid API keys required. Includes a full graphical interface with mouse support.
 
 ---
 
@@ -10,17 +10,18 @@ No paid API keys required. Comes with an optional terminal UI.
 
 | File | Description |
 |---|---|
-| `dj_organizer.py` | Core script — run this directly from the command line |
-| `dj_organizer_tui.py` | Optional terminal UI — interactive setup, live progress, results screen |
+| `dj_organizer.py` | Core engine — all genre detection, file handling, and caching logic |
+| `dj_organizer_gui.py` | Graphical interface — folder picker, live progress, results summary |
 
-Both files must be in the same folder.
+Both files must be in the same folder. The GUI imports and calls the core script directly — any changes you make to `dj_organizer.py` are automatically reflected in the GUI.
 
 ---
 
 ## Requirements
 
 - Python 3.10 or newer
-- `mutagen` — reads embedded audio tags
+- `mutagen` — reads embedded audio tags (ID3, Vorbis, MP4)
+- `tkinter` — powers the GUI (built into Python on Mac and Windows)
 
 ```bash
 pip install mutagen
@@ -32,6 +33,25 @@ To check your Python version:
 python3 --version
 ```
 
+**Linux only** — `tkinter` needs to be installed separately through your system package manager:
+
+```bash
+# Ubuntu / Debian
+sudo apt install python3-tk
+
+# Fedora
+sudo dnf install python3-tkinter
+
+# Arch
+sudo pacman -S tk
+```
+
+To confirm `tkinter` is available on any platform:
+
+```bash
+python3 -c "import tkinter; print('tkinter OK')"
+```
+
 ---
 
 ## Setup
@@ -40,7 +60,7 @@ python3 --version
 
 ```bash
 pip install mutagen
-python3 dj_organizer.py --source "/your/music" --dest "/your/dj_library"
+python3 dj_organizer_gui.py
 ```
 
 ### Option B — Virtual environment (recommended)
@@ -58,14 +78,44 @@ pip install mutagen
 which python3        # should show the venv path
 which pip            # should show the venv path
 pip show mutagen     # should show the package location inside the venv
-python3 dj_organizer.py --help
 ```
+
+The venv needs to be activated each time you open a new terminal before running the script. You'll know it's active when you see `(dj-env)` at the start of your prompt.
 
 ---
 
 ## Usage
 
-### Command line
+### GUI (recommended)
+
+```bash
+python3 dj_organizer_gui.py
+```
+
+No arguments needed — everything is configured on screen. The GUI has three tabs:
+
+**Setup tab**
+- Click **Browse…** to pick your source and destination folders with a native file picker
+- Tick the options you want with your mouse
+- The pipeline preview updates live as you toggle options
+- Click **▶ Run Organizer** to start — always tick **Dry run** first to preview what will happen
+
+**Progress tab**
+- Seven live stat counters across the top: Processed, Sorted, Unsorted, Duplicates, Renamed, Skipped, Errors
+- A progress bar showing overall completion
+- The filename currently being processed
+- A live genre breakdown table that fills in as tracks are sorted
+- A colour-coded activity log — green for sorted, orange for unsorted, red for errors
+- A **Stop** button to abort mid-run
+
+**Results tab**
+- Full summary with all counts and a genre breakdown chart
+- **Export log…** button to save the results to a `.txt` file
+- **New run** button to go back to the Setup tab
+
+### Command line (advanced)
+
+The core script can also be run directly without the GUI:
 
 ```bash
 # Always do a dry run first — no files are copied, just a preview
@@ -87,28 +137,7 @@ python3 dj_organizer.py --source "/path/to/music" --dest "/path/to/dj_library" -
 python3 dj_organizer.py --source "/path/to/music" --dest "/path/to/dj_library" --log DEBUG
 ```
 
-### Terminal UI
-
-```bash
-python3 dj_organizer_tui.py
-```
-
-The TUI walks you through all the same options in an interactive form, then shows a live progress view and a results summary. No arguments needed — everything is configured on screen.
-
-**TUI controls:**
-
-| Key | Action |
-|---|---|
-| `Tab` / `↓` | Next field |
-| `Shift+Tab` / `↑` | Previous field |
-| `Space` or `Enter` | Toggle checkbox / activate button |
-| `Enter` on a path field | Opens inline text editor |
-| `↑` / `↓` on summary screen | Scroll results |
-| `Q` | Quit |
-
----
-
-## All flags
+### All CLI flags
 
 | Flag | Description |
 |---|---|
@@ -136,20 +165,20 @@ For each track, the script tries these steps in order and stops as soon as one s
 5. Fallback      →  Unsorted/
 ```
 
-Tags are read in parallel across 8 threads before the main loop starts, so large libraries scan quickly. Files that have already been copied at the correct size are skipped on re-runs.
+Tags are read from all files before the main loop starts, so large libraries scan quickly. Files that have already been copied at the correct size are skipped on re-runs.
 
 ### API cache
 
 API results are saved to `.dj_cache.json` inside your destination folder after every run. On subsequent runs, any track that was already looked up is answered instantly from the cache with no network call. Tracks that couldn't be identified are also cached as `Unsorted` so the script doesn't waste time retrying them.
 
-Use `--clear-cache` to wipe the cache and re-query everything from scratch.
+Use **Clear API cache** in the GUI, or `--clear-cache` on the command line, to wipe the cache and re-query everything from scratch.
 
 ### File handling
 
 - **Originals are never modified or deleted.** The script always copies, never moves.
 - **Duplicate filenames are overwritten.** If two tracks share the same filename, only one copy is kept, saving storage.
 - **Track numbers are stripped from filenames.** Files like `21. ASAP.mp3` or `04 - Song.mp3` are copied as `ASAP.mp3` and `Song.mp3`.
-- **Filename collisions across subfolders are handled safely.** Files already present at the correct size are skipped.
+- **Already-copied files are skipped.** On re-runs, any file already present at the correct destination with the same size is skipped entirely.
 
 ### Supported audio formats
 
@@ -249,26 +278,26 @@ Open `dj_organizer.py` and find the `DJ_GENRES` dictionary near the top.
 ],
 ```
 
-After saving, re-run the script. New genres take effect immediately. If you want to re-sort tracks that previously landed in `Unsorted/`, use `--clear-cache` so the script re-queries them rather than reading the cached `Unsorted` result.
+After saving, re-run the script. New genres take effect immediately. If you want to re-sort tracks that previously landed in `Unsorted/`, use **Clear API cache** in the GUI (or `--clear-cache` on the command line) so cached `Unsorted` results are discarded and the tracks are looked up again.
 
 ---
 
 ## Troubleshooting
 
-**`mutagen` not installed warning**
-Tag-based detection is disabled. Run `pip install mutagen` and try again.
+**`mutagen` not installed**
+Tag-based detection is disabled and a warning will appear in the GUI activity log. Run `pip install mutagen` and restart.
+
+**`tkinter` not found**
+On Linux, install it through your system package manager — see the Requirements section above. On Mac and Windows it is bundled with Python and requires no separate install.
 
 **Tracks landing in Unsorted/**
-This means the file had no usable genre tag, iTunes couldn't find it, and MusicBrainz (if enabled) also drew a blank. Common causes are obscure releases, DJ white labels, bootlegs, or files with completely empty metadata. Try running with `--brainz` for better coverage, or sort them manually.
+The file had no usable genre tag, iTunes couldn't find a match, and MusicBrainz (if enabled) also drew a blank. Common causes are obscure releases, DJ white labels, bootlegs, or files with completely empty metadata. Try enabling **MusicBrainz fallback** in the GUI for better coverage, or sort them manually.
 
-**Script is slow**
-Most of the runtime is enforced API rate limiting — iTunes requires a 3-second gap between calls, MusicBrainz requires 1 second. Tracks resolved from embedded tags or the local cache are instant. On re-runs, the cache means only genuinely new tracks hit the APIs.
+**The run is slow**
+The bottleneck is enforced API rate limiting — iTunes requires a 3-second gap between calls, MusicBrainz requires 1 second. Tracks resolved from embedded tags or the local cache are instant. On re-runs, the cache means only genuinely new tracks hit the APIs. Files with good embedded tags never make any API calls at all.
 
 **Re-running after adding new genres**
-If you've added new aliases to `DJ_GENRES` and want to re-sort tracks that previously went to `Unsorted/`, run with `--clear-cache` so cached `Unsorted` results are discarded and the tracks are looked up again.
-
-**TUI not displaying correctly**
-The TUI requires a terminal window of at least 80×24. If colours look wrong, make sure your terminal supports 256 colours (`export TERM=xterm-256color`).
+If you've added new aliases to `DJ_GENRES` and want to re-sort tracks that previously went to `Unsorted/`, use **Clear API cache** in the GUI so the cached `Unsorted` results are discarded and those tracks are looked up again.
 
 **Verifying your venv is active**
 ```bash
